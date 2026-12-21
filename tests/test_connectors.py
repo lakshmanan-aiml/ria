@@ -14,7 +14,7 @@ class R:
 def test_scopus_parsing(monkeypatch):
     monkeypatch.setenv("ELSEVIER_API_KEY", "k")
     cfg = load_config()
-    cfg["scopus"].update(author_id="123", duplicate_search=False)
+    cfg["scopus"].update(author_id="123", duplicate_search=False, web_reading_file="/nonexistent/latest.json")
 
     def fake(url, params=None, headers=None, retries=3, **kw):
         if "author_id" in url and params["view"] == "METRICS":
@@ -41,6 +41,7 @@ def test_scopus_parsing(monkeypatch):
 def test_scopus_bad_key_is_reauth(monkeypatch):
     monkeypatch.setenv("ELSEVIER_API_KEY", "bad")
     cfg = load_config()
+    cfg["scopus"].update(web_reading_file="/nonexistent/latest.json", orcid="")
 
     def fake(*a, **k):
         raise base.AuthError("HTTP 401")
@@ -79,7 +80,7 @@ def test_missing_key_is_reauth(monkeypatch):
 def test_scopus_profile_refused_falls_back_to_calculated(monkeypatch):
     monkeypatch.setenv("ELSEVIER_API_KEY", "k")
     cfg = load_config()
-    cfg["scopus"].update(author_id="123", duplicate_search=False)
+    cfg["scopus"].update(author_id="123", duplicate_search=False, web_reading_file="/nonexistent/latest.json")
 
     def fake(url, params=None, headers=None, retries=3, **kw):
         if "author_id" in url:
@@ -113,7 +114,7 @@ def test_sjr_quartile_lookup(tmp_path):
 def test_scopus_totals_kept_when_search_refused(monkeypatch):
     monkeypatch.setenv("ELSEVIER_API_KEY", "k")
     cfg = load_config()
-    cfg["scopus"].update(author_id="123", duplicate_search=False)
+    cfg["scopus"].update(author_id="123", duplicate_search=False, web_reading_file="/nonexistent/latest.json")
 
     def fake(url, params=None, headers=None, retries=3, **kw):
         if "author_id" in url and params["view"] == "METRICS":
@@ -131,7 +132,7 @@ def test_scopus_off_campus_uses_standard_view_without_field_list(monkeypatch):
     """Off campus Elsevier refuses COMPLETE and any subscriber-only field; STANDARD defaults work."""
     monkeypatch.setenv("ELSEVIER_API_KEY", "k")
     cfg = load_config()
-    cfg["scopus"].update(author_id="123", duplicate_search=False)
+    cfg["scopus"].update(author_id="123", duplicate_search=False, web_reading_file="/nonexistent/latest.json")
     seen = []
 
     def fake(url, params=None, headers=None, retries=3, **kw):
