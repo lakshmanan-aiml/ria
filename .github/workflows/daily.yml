@@ -1,0 +1,69 @@
+# Runs every day at 10:00 AM IST (= 04:30 UTC), server-side, independent of your laptop (FR-009/010).
+# Use a PRIVATE repository. Secrets: Settings > Secrets and variables > Actions.
+# The SQLite DB and Excel reports are committed back to the private repo so history persists.
+# Note: GitHub may start scheduled jobs a few minutes late at busy times.
+name: RIA monitoring
+
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:             # "Run workflow" button, and the dashboard's "Refresh now" button
+    inputs:
+      mode:
+        description: "refresh = check again now; resend = check again and re-send today's email"
+        type: choice
+        options: [refresh, resend]
+        default: refresh
+
+concurrency:
+  group: ria-daily               # never two runs at once (duplicate-execution guard)
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Install browser for the Researgence sign-in
+        run: python -m playwright install --with-deps chromium
+      - name: Run monitoring
+        env:
+          TZ: Asia/Kolkata
+          ELSEVIER_API_KEY: ${{ secrets.ELSEVIER_API_KEY }}
+          ELSEVIER_INSTTOKEN: ${{ secrets.ELSEVIER_INSTTOKEN }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          RESEARGENCE_USERNAME: ${{ secrets.RESEARGENCE_USERNAME }}
+          RESEARGENCE_PASSWORD: ${{ secrets.RESEARGENCE_PASSWORD }}
+        run: python run_daily.py ${{ inputs.mode == 'resend' && '--resend' || (github.event_name == 'workflow_dispatch' && '--force' || '') }}
+        continue-on-error: true      # a Failed run is still recorded and committed
+      - name: Backup + persist history
+        run: |
+          mkdir -p backups
+          cp data/ria.db "backups/ria_$(date +%F).db" || true
+          ls -1t backups/ria_*.db | tail -n +31 | xargs -r rm
+          git config user.name "ria-bot"
+          git config user.email "ria-bot@users.noreply.github.com"
+          # Save only the agent's own files on top of GitHub's newest version (no merging, no conflicts)
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --mixed origin/main
+            git add data/ria.db reports backups
+            git commit -m "RIA run $(date +%F)" || { echo "nothing to commit"; break; }
+            git push origin HEAD:main && break
+            sleep 5
+          done

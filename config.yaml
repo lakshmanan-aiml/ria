@@ -1,0 +1,62 @@
+# Research Intelligence Agent - settings
+# Filled in for Dr. M. Lakshmanan.
+# Never put passwords or API keys here: they go in the .env file (laptop) and GitHub Secrets.
+
+researcher:
+  full_name: "Lakshmanan Muthusamy"            # full name, used to match your papers
+  display_name: "Dr. M. Lakshmanan"            # name shown on the dashboard, email and Excel
+  name_variants:                             # other spellings of your name in papers
+    - "Muthusamy L"
+    - "L. Muthusamy"
+    - "Lakshmanan M"
+    - "M. Lakshmanan"
+  department: "Department of CSE(AI&ML)"
+  institution: "Dayananda Sagar University"
+  notification_email: "lakshmanan-aiml@dsu.edu.in"
+
+timezone: "Asia/Kolkata"
+schedule_time: "10:00"
+schedule_label: "every day at 10 AM"          # shown on the dashboard
+
+scopus:
+  enabled: true
+  author_id: "57215559537"                   # number after authorId= in your Scopus profile link
+  profile_url: "https://www.scopus.com/authid/detail.uri?authorId=57215559537"
+  dsu_affiliation_ids: ["60105126"]          # Scopus organisation ID(s) of your institution
+  duplicate_search: true                     # look for a second Scopus profile with your name
+
+google_scholar:
+  enabled: true
+  author_id: "N7ILobEAAAAJ"                  # code after user= in your Google Scholar profile link
+  profile_url: "https://scholar.google.com/citations?user=N7ILobEAAAAJ"
+  provider: "serpapi"
+
+researgence:
+  enabled: true                              # daily sign-in check (needs your institution's approval of automated login)
+  portal_url: "https://researgence.ai"
+  profile_id: "551202"                          # number at the end of your Researgence "My Profile" link (/facultyProfiles/NNNNNN)
+  mode: "browser"                            # "browser" = sign in daily and read the full profile; "export" = read newest file in inbox_dir
+  inbox_dir: "data/researgence_inbox"
+  max_export_age_days: 7
+
+matching:
+  verified_threshold: 0.90
+  medium_threshold: 0.75
+  low_threshold: 0.60
+
+monitoring:
+  missing_rechecks: 2                        # checks in a row before a missing paper is reported as removed
+  anomaly_drop_fraction: 0.5
+  max_retries: 3
+
+email:
+  enabled: true
+  dashboard_url: ""                          # e.g. "https://your-name.streamlit.app" -> email shows only this link
+  weekly_report_day: "Friday"                # full weekly report + Excel on this day; other days: email only when something changed
+  attach_publications: true                  # attach the weekly Excel report to the Friday email
+  attach_excel: false                        # attach the full 23-sheet report instead
+  send_high_alerts_immediately: false        # separate alert emails for urgent problems
+
+paths:
+  database: "data/ria.db"
+  reports_dir: "reports"

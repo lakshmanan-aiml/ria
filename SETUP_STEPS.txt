@@ -1,0 +1,136 @@
+RESEARCH INTELLIGENCE AGENT - SETUP STEPS FOR DR. M. LAKSHMANAN
+==================================================================
+Your config.yaml is already filled in (name, department, DSU,
+Scopus ID 57215559537, Scholar ID N7ILobEAAAAJ, Researgence profile
+551202, reports to lakshmanan-aiml@dsu.edu.in). You only add your
+secret keys and your Researgence login.
+
+Researgence is checked daily by signing in with your Researgence
+username and password (approved by DSU for automated login). It reads
+your full profile: all publications and all patents, including each
+patent's stage.
+
+NEVER paste your keys or passwords into a chat, email or screenshot.
+
+
+STEP 1 - INSTALL THE TOOLS (one time)
+-------------------------------------
+1. Python 3.12 from python.org/downloads
+   -> during install TICK "Add python.exe to PATH".
+2. Git from git-scm.com/download/win (default options).
+
+
+STEP 2 - UNZIP AND INSTALL
+--------------------------
+1. Unzip this file so you have:
+      C:\RIA\Research_Intelligence_Agent\run_daily.py
+2. Open Command Prompt (Windows key -> type cmd -> Enter):
+      cd C:\RIA\Research_Intelligence_Agent
+      pip install -r requirements.txt
+   Wait for "Successfully installed". Then:
+      python -m playwright install chromium
+   (downloads the browser used for the Researgence sign-in)
+
+
+STEP 3 - GET YOUR THREE KEYS
+----------------------------
+1. Elsevier API key: dev.elsevier.com -> "I want an API Key" -> sign in
+   -> Create API Key (label RIA, website https://www.dsu.edu.in) -> copy.
+   Also email the DSU library asking for a "Scopus API institutional
+   token (insttoken)" for this key. Until it arrives the agent still
+   works; it counts papers/citations/h-index itself.
+2. SerpAPI key: serpapi.com -> sign up -> Dashboard -> copy
+   "Your Private API Key".
+3. Gmail App Password (for SENDING the emails):
+   Use a PERSONAL Gmail account - university accounts usually block this.
+   myaccount.google.com -> Security -> turn on 2-Step Verification
+   -> search "App passwords" -> create one named RIA -> copy the
+   16 letters (remove spaces).
+   Reports will still ARRIVE at lakshmanan-aiml@dsu.edu.in.
+
+
+STEP 4 - PUT THE KEYS IN .env
+-----------------------------
+In Command Prompt:
+      copy .env.example .env
+      notepad .env
+Fill in (no spaces, no quotes; delete comment text after = on empty lines):
+      ELSEVIER_API_KEY=your-elsevier-key
+      ELSEVIER_INSTTOKEN=
+      SERPAPI_KEY=your-serpapi-key
+      SMTP_HOST=smtp.gmail.com
+      SMTP_PORT=587
+      SMTP_USER=your.personal@gmail.com
+      SMTP_PASS=your16letterapppassword
+      MAIL_FROM=your.personal@gmail.com
+      MAIL_TO=lakshmanan-aiml@dsu.edu.in
+      RESEARGENCE_USERNAME=your-researgence-username
+      RESEARGENCE_PASSWORD=your-researgence-password
+Save (Ctrl+S) and close.
+
+
+STEP 5 - TEST ON YOUR LAPTOP
+----------------------------
+      python run_daily.py --check
+   -> Scopus, Google Scholar, Email and Researgence should all say "ready".
+      python run_daily.py --no-email
+   -> look for "overall": "Success" (this saves your starting point).
+      python run_daily.py --resend
+   -> check your DSU inbox (and Spam).
+Optional dashboard on the laptop:
+      python -m streamlit run dashboard\app.py
+   -> open http://localhost:8501  (Ctrl+C to stop)
+
+
+STEP 6 - CREATE THE PRIVATE GITHUB REPOSITORY
+---------------------------------------------
+github.com -> sign in -> "+" (top right) -> New repository
+   Name: ria     Visibility: PRIVATE     Do NOT add a README
+   -> Create repository.
+
+
+STEP 7 - UPLOAD THE AGENT
+-------------------------
+In Command Prompt (replace YOUR-USERNAME with your GitHub username):
+      git config --global user.name "Lakshmanan Muthusamy"
+      git config --global user.email "your-github-email"
+      git init
+      git add .
+      git status --short | findstr env
+   -> must show ONLY .env.example. If it shows .env, STOP.
+      git commit -m "First version"
+      git branch -M main
+      git remote add origin https://github.com/YOUR-USERNAME/ria.git
+      git push -u origin main
+   When asked to sign in, choose "Sign in with a code".
+
+
+STEP 8 - ADD YOUR KEYS AS GITHUB SECRETS
+----------------------------------------
+Repository -> Settings -> Secrets and variables -> Actions
+-> New repository secret. Add each one (same name, value from .env):
+   ELSEVIER_API_KEY, SERPAPI_KEY, SMTP_HOST, SMTP_PORT, SMTP_USER,
+   SMTP_PASS, MAIL_FROM, MAIL_TO, RESEARGENCE_USERNAME,
+   RESEARGENCE_PASSWORD   (and ELSEVIER_INSTTOKEN later)
+Then: Settings -> Actions -> General -> Workflow permissions
+   -> "Read and write permissions" -> Save.
+
+
+STEP 9 - FIRST RUN ON GITHUB
+----------------------------
+Actions tab -> "RIA monitoring" -> Run workflow.
+After 2-3 minutes: green tick + email in your DSU inbox.
+
+DONE. From now on it checks every day at 10 AM by itself:
+an email only on days with changes, the full Excel report every Friday.
+
+IF RESEARGENCE SHOWS "reauthorization required" IN THE EMAIL
+-------------------------------------------------------------
+Your Researgence password changed, or the portal asked for a CAPTCHA /
+OTP. The agent never gets around these. Update the
+RESEARGENCE_PASSWORD secret on GitHub (and in .env), or sign in once
+yourself in a browser, then run the workflow again.
+If you change your Researgence password, update it in BOTH places.
+
+Optional later: online dashboard on your phone (README Part G),
+your photo and journal quartiles (README Part H).

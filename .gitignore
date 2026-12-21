@@ -1,0 +1,12 @@
+.env
+config.local.yaml
+__pycache__/
+*.pyc
+.pytest_cache/
+data/.researgence_session.json
+data/ria_demo.db*
+reports/demo/
+.streamlit/secrets.toml
+*.tmp.xlsx
+data/*.db-wal
+data/*.db-shm
