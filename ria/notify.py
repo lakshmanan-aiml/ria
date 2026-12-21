@@ -253,9 +253,11 @@ def _dashboard_html(con, cfg):
                     note.append(f'{act["citations"]} citation{"" if act["citations"] == 1 else "s"}')
                 cells.append(ok(short(d)) + f'<br><span style="color:#666;font-size:12px;white-space:nowrap">'
                              f'{" · ".join(note)}</span>')
+            elif p == "scopus" and (c["in_scopus"] or "").startswith("Not known"):
+                cells.append('<span style="color:#9AA0B8">Not known</span>')
             else:
                 missing += 1
-                gone = next((m for m in members if m["platform"] == p), None)
+                gone = next((m for m in members if m["platform"] == p and m["state"] != "superseded"), None)
                 cells.append(bad(f"Not found {short(gone['missing_since'][:10])}" if gone and gone["missing_since"]
                                  else "Not listed"))
         papers.append((newest, missing, c["year"] or 0, [f"{e(title)}<br><span style='color:#666;font-size:12px'>"

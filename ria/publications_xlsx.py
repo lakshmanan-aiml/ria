@@ -197,8 +197,10 @@ def build(con, cfg, run_id, run_date, days=7):
             if m:
                 d = m["first_seen"][:10]
                 row += [f"Listed since {_d(d)}" + (" (start)" if d == st.get(p) else ""), m["citations"]]
+            elif p == "scopus" and (c["in_scopus"] or "").startswith("Not known"):
+                row += ["Not known (via Researgence)", None]
             else:
-                gone = next((m for m in members if m["platform"] == p), None)
+                gone = next((m for m in members if m["platform"] == p and m["state"] != "superseded"), None)
                 row += [f"Not found since {_d((gone['missing_since'] or '')[:10])}" if gone else "Not listed", None]
         rows.append(row)
     _sheet(ws, ["Title", "Year", "Journal / Conference", "DOI", "Scopus", "Scopus citations", "Google Scholar",
@@ -207,7 +209,10 @@ def build(con, cfg, run_id, run_date, days=7):
     for row in ws.iter_rows(min_row=2):
         for i in (4, 6, 8):
             v = row[i].value or ""
-            row[i].fill = GREEN if v.startswith("Listed") else RED if v.startswith(("Not listed", "Not found")) else row[i].fill
+            if v.startswith("Listed"):
+                row[i].fill = GREEN
+            elif v.startswith(("Not listed", "Not found")):
+                row[i].fill = RED
 
     name = (cfg["researcher"].get("display_name") or cfg["researcher"]["full_name"]).replace(".", "").replace(" ", "_")
     out = Path(cfg["paths"]["reports_dir"]) / f"Weekly_Report_{name}_{run_date}.xlsx"

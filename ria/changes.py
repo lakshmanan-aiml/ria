@@ -62,12 +62,13 @@ def process_platform(con, cfg, res, run_id, run_date, now, sink: EventSink):
     known = {r["source_id"]: dict(r) for r in con.execute(
         "SELECT * FROM source_records WHERE platform=? AND state != 'superseded'", (plat,))}
     # Scopus records come either from the API (EIDs) or via Researgence ("rg:" ids). When the source
-    # switches, the other family is retired silently - no flood of "new" / "missing" alerts.
+    # switches, the other family's records are removed silently (their citation history stays in
+    # citation_snapshots) - no flood of "new" / "missing" alerts.
     if plat == "scopus" and res.publications:
         via = res.publications[0].source_id.startswith("rg:")
         other = [k for k in known if k.startswith("rg:") != via]
         if other:
-            con.executemany("UPDATE source_records SET state='superseded' WHERE platform=? AND source_id=?",
+            con.executemany("DELETE FROM source_records WHERE platform=? AND source_id=?",
                             [(plat, k) for k in other])
             for k in other:
                 known.pop(k)

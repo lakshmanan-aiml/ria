@@ -66,3 +66,5 @@ def test_fallback_then_api(tmp_path, monkeypatch):
     pres = {r["title"][:6]: r["in_scopus"] for r in con.execute(
         "SELECT title, in_scopus FROM canonical WHERE category != 'patent'")}
     assert set(pres.values()) == {"Available"}          # patents are correctly not in Scopus
+    ops = [tuple(r) for r in con.execute("SELECT type, message FROM events WHERE severity='Operational'")]
+    assert ops == []                                     # Excel, weekly list and dashboard all built

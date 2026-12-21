@@ -250,6 +250,11 @@ def build(con, cfg, run_id, run_date):
         first = not con.execute("SELECT 1 FROM metric_snapshots WHERE platform=? AND run_date<? LIMIT 1",
                                 (p, run_date)).fetchone()
         foot = '<p class="first">Today is the first reading. Changes show from the next check.</p>' if first else ""
+        if p == "scopus" and (s.get("last_message") or "").startswith("Scopus data via Researgence"):
+            state = state.replace("Read today", "Read today via Researgence")
+            foot += ('<p class="first">Scopus refuses off-campus requests without an institutional token, so these '
+                     'numbers come from the Scopus data Researgence keeps. Its citation counts can lag '
+                     'scopus.com. Add the institutional token (ELSEVIER_INSTTOKEN) for live Scopus data.</p>')
         return (f'<section class="src src-{p}"><header><h3>{PL[p]}</h3>'
                 f'<span class="state {"ok" if ok else "bad"}">{state}</span>'
                 f'<a class="open" href="{E(url)}" target="_blank" rel="noopener">Open profile</a></header>'
@@ -288,7 +293,8 @@ def build(con, cfg, run_id, run_date):
         cell, sort_new, missing, title, venue, maxc = {}, "", 0, c["title"], None, 0
         kinds, quart, issns, venues = {}, None, [], []
         for p in cols:
-            mine = [recs[(pl, sid)] for pl, sid in members if pl == p and (pl, sid) in recs]
+            mine = [recs[(pl, sid)] for pl, sid in members if pl == p and (pl, sid) in recs
+                    and recs[(pl, sid)]["state"] != "superseded"]
             if p not in enabled:
                 cell[p] = '<td><span class="pill na">Not connected</span></td>'
                 continue
@@ -321,6 +327,9 @@ def build(con, cfg, run_id, run_date):
             elif mine:
                 missing += 1
                 cell[p] = f'<td><span class="pill no">✗ Removed {_fmt_date(mine[0]["missing_since"])}</span></td>'
+            elif p == "scopus" and (c["in_scopus"] or "").startswith("Not known"):
+                cell[p] = ('<td><span class="pill na">? Not known</span>'
+                           '<small>not in Researgence&#39;s Scopus list</small></td>')
             else:
                 missing += 1
                 cell[p] = '<td><span class="pill no">✗ Not listed</span></td>'
