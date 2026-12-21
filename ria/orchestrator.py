@@ -59,7 +59,8 @@ def run(cfg, run_date=None, demo_day=None, force=False, send_email=True):
         futs = {p: ex.submit(_collect, p, cfg, demo_day) for p in platforms}
         results = {p: f.result() for p, f in futs.items()}
     # Scopus API refused (off campus, no institutional token): fill Scopus from Researgence's Scopus fields
-    if "scopus" in results and "researgence" in results and results["scopus"][0].status not in (SUCCESS, PARTIAL):
+    if ("scopus" in results and "researgence" in results and cfg["scopus"].get("researgence_fallback", False)
+            and results["scopus"][0].status not in (SUCCESS, PARTIAL)):
         from .collectors import scopus_via_researgence
         fb = scopus_via_researgence.build(results["researgence"][0], results["scopus"][0].message)
         if fb is not None:

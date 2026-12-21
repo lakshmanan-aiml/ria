@@ -23,7 +23,7 @@ def _cfg(tmp_path):
     cfg = load_config()
     cfg["paths"].update(database=str(tmp_path / "t.db"), reports_dir=str(tmp_path / "rep"))
     cfg["researgence"].update(enabled=True, mode="browser")
-    cfg["scopus"]["duplicate_search"] = False
+    cfg["scopus"].update(duplicate_search=False, researgence_fallback=True)
     cfg["email"]["dashboard_url"] = ""
     return cfg
 

@@ -124,6 +124,7 @@ def _h_index(cites):
 def collect(cfg) -> CollectionResult:
     sc = cfg["scopus"]
     retries = cfg["monitoring"]["max_retries"]
+    headers = None
     try:
         headers = _headers()
         calculated, note = [], ""
@@ -139,6 +140,12 @@ def collect(cfg) -> CollectionResult:
         except AuthError as e:
             if not metrics:
                 raise
+            try:
+                alt = collect_via_orcid(cfg, headers, str(e))
+            except (AuthError, TransientError, KeyError, ValueError):
+                alt = None
+            if alt is not None:
+                return alt
             # profile totals were allowed but the paper list was not: keep the totals, flag the gap
             return CollectionResult(
                 "scopus", PARTIAL, metrics, profile, [],
@@ -163,7 +170,11 @@ def collect(cfg) -> CollectionResult:
                 res.extra["dup_error"] = str(e)
         return res
     except AuthError as e:
-        return CollectionResult("scopus", REAUTH, message=str(e))
+        try:
+            alt = collect_via_orcid(cfg, headers, str(e))
+        except (AuthError, TransientError, KeyError, ValueError) as e2:
+            alt, e = None, f"{e}; ORCID fallback failed: {e2}"
+        return alt or CollectionResult("scopus", REAUTH, message=str(e))
     except (TransientError, KeyError, ValueError) as e:
         return CollectionResult("scopus", FAILED, message=str(e))
 
@@ -221,3 +232,91 @@ def find_author_candidates(cfg, headers, own_pubs, own_profile):
         except (AuthError, TransientError):
             c["titles"], c["dois"], c["coauthors"] = [], [], []
     return out
+
+# ---------------- Off campus without institutional token: Scopus paper list from ORCID ----------------
+# Scopus sends the author's documents to ORCID ("Scopus - Elsevier" source, with each document's EID) and
+# keeps them updated. ORCID's public API is open, so this gives the live Scopus document list from
+# anywhere. Citation counts come from Elsevier's per-document lookup (Abstract Retrieval, META view),
+# which needs no subscriber access; if Elsevier refuses it too, citations are reported as unavailable.
+
+ORCID_API = "https://pub.orcid.org/v3.0/{orcid}/works"
+
+
+def _v(d, *keys):
+    for k in keys:
+        d = (d or {}).get(k) if isinstance(d, dict) else None
+    return d
+
+
+def orcid_scopus_works(orcid, retries):
+    r, attempts = http_get(ORCID_API.format(orcid=orcid), headers={"Accept": "application/json"}, retries=retries)
+    out = []
+    for g in r.json().get("group", []):
+        ws = [w for w in g.get("work-summary", []) if "scopus" in (_v(w, "source", "source-name", "value") or "").lower()]
+        if not ws:
+            continue
+        w = ws[0]
+        ids = {i.get("external-id-type"): i.get("external-id-value") for i in
+               _v(w, "external-ids", "external-id") or []}
+        eid = ids.get("eid")
+        if not eid:
+            continue
+        wtype = (w.get("type") or "").lower()
+        cat = ("conference" if "conference" in wtype else "book_chapter" if "chapter" in wtype else
+               "book" if wtype == "book" else "journal" if "journal" in wtype or "article" in wtype else "other")
+        if "preprint" in wtype:
+            cat = "other"
+        out.append(Publication(
+            source_id=eid, title=_v(w, "title", "title", "value") or "", doi=ids.get("doi"),
+            year=_int(_v(w, "publication-date", "year", "value")), venue=_v(w, "journal-title", "value"),
+            doc_type=w.get("type"), category=cat, citations=None,
+            url=f"https://www.scopus.com/record/display.uri?eid={eid}&origin=resultslist",
+            raw={"via": "orcid", "orcid_put_code": w.get("put-code")}))
+    return out, attempts
+
+
+def add_citation_counts(pubs, headers):
+    """Fill each document's Scopus citation count; returns (n_filled, refusal_message_or_None)."""
+    filled = 0
+    for p in pubs:
+        try:
+            r, _ = http_get(f"{BASE}/abstract/eid/{p.source_id}", params={"view": "META"},
+                            headers=headers, retries=2)
+        except AuthError as e:
+            return filled, str(e)
+        except TransientError:
+            continue
+        core = (r.json().get("abstracts-retrieval-response") or {}).get("coredata") or {}
+        c = _int(core.get("citedby-count"))
+        if c is not None:
+            p.citations = c
+            filled += 1
+    return filled, None
+
+
+def collect_via_orcid(cfg, headers, api_message):
+    sc = cfg["scopus"]
+    orcid = str(sc.get("orcid") or "").strip()
+    if not orcid:
+        return None
+    pubs, att = orcid_scopus_works(orcid, cfg["monitoring"]["max_retries"])
+    if not pubs:
+        return None
+    filled, refused = add_citation_counts(pubs, headers)
+    docs = [p for p in pubs if p.category != "other"] or pubs
+    metrics = {"total_documents": len(pubs)}
+    unsupported = ["profile.reported_metrics"]
+    if refused is None and filled:
+        metrics["total_citations"] = sum(p.citations or 0 for p in pubs)
+        metrics["h_index"] = _h_index(p.citations for p in docs)
+        cites = f"citations for {filled} of {len(pubs)} documents from Elsevier"
+    else:
+        unsupported.append("publication.citations")
+        cites = "citation counts not available off campus" + (f" ({refused})" if refused else "")
+    res = CollectionResult(
+        "scopus", SUCCESS if refused is None and filled == len(pubs) else PARTIAL, metrics, {"orcid": orcid},
+        pubs, message=f"Scopus document list via ORCID (sent there by Scopus): {len(pubs)} documents; {cites}. "
+                      f"Scopus search refused off campus: {api_message}",
+        unsupported_fields=unsupported, attempts=att + len(pubs))
+    res.extra["calculated"] = [m for m in metrics]
+    return res

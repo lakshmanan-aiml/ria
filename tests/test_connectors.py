@@ -150,3 +150,53 @@ def test_scopus_off_campus_uses_standard_view_without_field_list(monkeypatch):
     assert res.status == "success" and len(res.publications) == 2
     assert res.metrics == {"total_documents": 2, "total_citations": 40, "h_index": 2}   # counted from the list
     assert res.extra["calculated"] and seen[-1]["view"] == "STANDARD" and "field" not in seen[-1]
+
+
+ORCID = {"group": [
+    {"work-summary": [{"source": {"source-name": {"value": "Scopus - Elsevier"}}, "type": "conference-paper",
+                       "title": {"title": {"value": "Energy aware routing"}}, "publication-date": {"year": {"value": "2025"}},
+                       "journal-title": {"value": "Proc. ICX"}, "put-code": 1,
+                       "external-ids": {"external-id": [{"external-id-type": "eid", "external-id-value": "2-s2.0-1"},
+                                                        {"external-id-type": "doi", "external-id-value": "10.1/a"}]}}]},
+    {"work-summary": [{"source": {"source-name": {"value": "Scopus - Elsevier"}}, "type": "journal-article",
+                       "title": {"title": {"value": "Traffic capacity"}}, "publication-date": {"year": {"value": "2024"}},
+                       "external-ids": {"external-id": [{"external-id-type": "eid", "external-id-value": "2-s2.0-2"}]}}]},
+    {"work-summary": [{"source": {"source-name": {"value": "Crossref"}}, "type": "journal-article",   # not from Scopus
+                       "title": {"title": {"value": "Elsewhere"}},
+                       "external-ids": {"external-id": [{"external-id-type": "doi", "external-id-value": "10.1/z"}]}}]},
+]}
+
+
+def _orcid_fake(abstract_ok):
+    def fake(url, params=None, headers=None, retries=3, **kw):
+        if "pub.orcid.org" in url:
+            return R(ORCID), 1
+        if "/abstract/eid/" in url and abstract_ok:
+            n = {"2-s2.0-1": "37", "2-s2.0-2": "5"}[url.rsplit("/", 1)[-1]]
+            return R({"abstracts-retrieval-response": {"coredata": {"citedby-count": n}}}), 1
+        raise base.AuthError("HTTP 403: Requestor configuration settings insufficient")
+    return fake
+
+
+def test_scopus_off_campus_list_from_orcid_with_citations(monkeypatch):
+    monkeypatch.setenv("ELSEVIER_API_KEY", "k")
+    cfg = load_config()
+    cfg["scopus"].update(author_id="123", duplicate_search=False, orcid="0000-0003-0104-6812")
+    monkeypatch.setattr(scopus, "http_get", _orcid_fake(True))
+    res = scopus.collect(cfg)
+    assert res.status == "success" and [p.source_id for p in res.publications] == ["2-s2.0-1", "2-s2.0-2"]
+    assert [p.category for p in res.publications] == ["conference", "journal"]
+    assert res.metrics == {"total_documents": 2, "total_citations": 42, "h_index": 2}
+    assert "via ORCID" in res.message
+
+
+def test_scopus_orcid_list_when_citations_refused(monkeypatch):
+    monkeypatch.setenv("ELSEVIER_API_KEY", "k")
+    cfg = load_config()
+    cfg["scopus"].update(author_id="123", duplicate_search=False, orcid="0000-0003-0104-6812")
+    monkeypatch.setattr(scopus, "http_get", _orcid_fake(False))
+    res = scopus.collect(cfg)
+    assert res.status == "partial" and len(res.publications) == 2
+    assert res.metrics == {"total_documents": 2}                       # never a made-up citation total
+    assert all(p.citations is None for p in res.publications)
+    assert "not available" in res.message

@@ -22,6 +22,8 @@ scopus:
   profile_url: "https://www.scopus.com/authid/detail.uri?authorId=00000000000"
   dsu_affiliation_ids: ["60105126"]          # Scopus organisation ID(s) of your institution
   duplicate_search: true                     # look for a second Scopus profile with your name
+  orcid: ""                 # off campus without an institutional token: Scopus document list via ORCID
+  researgence_fallback: false                # true = if Scopus is refused, use Researgence's (lagging) Scopus data
 
 google_scholar:
   enabled: true
