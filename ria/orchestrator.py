@@ -58,6 +58,12 @@ def run(cfg, run_date=None, demo_day=None, force=False, send_email=True):
     with ThreadPoolExecutor(max_workers=3) as ex:
         futs = {p: ex.submit(_collect, p, cfg, demo_day) for p in platforms}
         results = {p: f.result() for p, f in futs.items()}
+    # Scopus API refused (off campus, no institutional token): fill Scopus from Researgence's Scopus fields
+    if "scopus" in results and "researgence" in results and results["scopus"][0].status not in (SUCCESS, PARTIAL):
+        from .collectors import scopus_via_researgence
+        fb = scopus_via_researgence.build(results["researgence"][0], results["scopus"][0].message)
+        if fb is not None:
+            results["scopus"] = (fb, results["scopus"][1])
     cfg["_profiles"] = {p: r[0].profile for p, r in results.items()}   # e.g. author name, for on-demand checks
 
     sink = EventSink(con, run_id, run_date, now)
@@ -87,6 +93,9 @@ def run(cfg, run_date=None, demo_day=None, force=False, send_email=True):
         # enabled platforms only; a partial result without a paper list counts as not retrieved for presence
         retrieved = {p: results[p][0].status == SUCCESS or
                      (results[p][0].status == PARTIAL and bool(results[p][0].publications)) for p in platforms}
+        for p in platforms:   # a source that only knows some papers: present = yes, absent = not known
+            if results[p][0].extra.get("via"):
+                retrieved[p] = "partial"
         names = [cfg["researcher"]["full_name"]] + list(cfg["researcher"].get("name_variants", []))
         n_can, n_pos = reconcile.run(con, cfg, run_id, run_date, now, retrieved, sink, names)
         con.execute("INSERT INTO agent_exec(run_id,agent,status,finished_at,attempts,message) VALUES (?,?,?,?,?,?)",

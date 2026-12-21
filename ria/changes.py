@@ -44,6 +44,8 @@ def _transition(con, run_id, now, platform, sid, old, new):
 def process_platform(con, cfg, res, run_id, run_date, now, sink: EventSink):
     plat = res.platform
     label = {"scopus": "Scopus", "google_scholar": "Google Scholar", "researgence": "Researgence"}[plat]
+    if res.extra.get("via") == "researgence":
+        label += " (via Researgence)"
     con.execute("INSERT INTO platform_status(platform,last_attempt,last_status,last_message) VALUES (?,?,?,?) "
                 "ON CONFLICT(platform) DO UPDATE SET last_attempt=excluded.last_attempt, "
                 "last_status=excluded.last_status, last_message=excluded.last_message",
@@ -58,7 +60,17 @@ def process_platform(con, cfg, res, run_id, run_date, now, sink: EventSink):
                 (now, json.dumps(res.unsupported_fields), plat))
 
     known = {r["source_id"]: dict(r) for r in con.execute(
-        "SELECT * FROM source_records WHERE platform=?", (plat,))}
+        "SELECT * FROM source_records WHERE platform=? AND state != 'superseded'", (plat,))}
+    # Scopus records come either from the API (EIDs) or via Researgence ("rg:" ids). When the source
+    # switches, the other family is retired silently - no flood of "new" / "missing" alerts.
+    if plat == "scopus" and res.publications:
+        via = res.publications[0].source_id.startswith("rg:")
+        other = [k for k in known if k.startswith("rg:") != via]
+        if other:
+            con.executemany("UPDATE source_records SET state='superseded' WHERE platform=? AND source_id=?",
+                            [(plat, k) for k in other])
+            for k in other:
+                known.pop(k)
     active_known = [k for k, r in known.items() if r["state"] != "missing_confirmed"]
     current = {p.source_id: p for p in res.publications}
 

@@ -6,6 +6,7 @@ from .matching import PLATFORMS, cluster, norm_doi, norm_title, surnames
 
 LABEL = {"scopus": "Scopus", "google_scholar": "Google Scholar", "researgence": "Researgence"}
 AVAILABLE, MISSING, UNKNOWN, NOT_MONITORED = "Available", "Missing", "Not Retrieved", "Not monitored"
+NOT_KNOWN = "Not known (via Researgence)"   # partial source: only the papers it lists are known
 
 STATUS = {  # (scopus, scholar, researgence) -> status, per SRS table 15
     (1, 1, 1): "Verified across all three",
@@ -59,13 +60,16 @@ def run(con, cfg, run_id, run_date, now, retrieved: dict, sink, researcher_names
             if p not in retrieved:
                 presence[p] = NOT_MONITORED
                 bits.append(None)
+            elif retrieved[p] == "partial":
+                presence[p] = AVAILABLE if ok else NOT_KNOWN
+                bits.append(1 if ok else None)
             elif not retrieved[p]:
                 presence[p] = UNKNOWN
                 bits.append(1 if ok else 0)
             else:
                 presence[p] = AVAILABLE if ok else MISSING
                 bits.append(1 if ok else 0)
-        if len(enabled) == 3:
+        if len(enabled) == 3 and None not in bits:
             status = STATUS[tuple(bits)]
         else:
             have = [p for p, b in zip(PLATFORMS, bits) if b == 1]
