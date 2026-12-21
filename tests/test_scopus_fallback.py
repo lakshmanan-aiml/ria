@@ -48,7 +48,9 @@ def test_fallback_then_api(tmp_path, monkeypatch):
     pres = {r["title"][:6]: r["in_scopus"] for r in con.execute("SELECT title, in_scopus FROM canonical")}
     assert pres["Energy"] == "Available" and pres["Smart "] == "Not known (via Researgence)"
     status = {r["title"][:6]: r["status"] for r in con.execute("SELECT title, status FROM canonical")}
-    assert status["Energy"] == "Verified across all three" and not status["Smart "].startswith("Missing")
+    assert status["Energy"] == "Verified across all three"
+    assert status["Smart "] == "Verified across Google Scholar & Researgence"   # Scopus not known, not "missing"
+    assert status["A soil"] == "Researgence only"                              # patent
 
     # the institutional token arrives: real Scopus API data, different ids -> no flood of alerts
     api = [Publication(source_id=f"2-s2.0-{i}", title=g.title, doi=g.doi, year=2025, category="conference",

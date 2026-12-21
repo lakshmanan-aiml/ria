@@ -74,8 +74,13 @@ def run(con, cfg, run_id, run_date, now, retrieved: dict, sink, researcher_names
         else:
             have = [p for p, b in zip(PLATFORMS, bits) if b == 1]
             lack = [p for p, b in zip(PLATFORMS, bits) if b == 0]
-            if not lack:
+            if not lack and len(have) == len(enabled):
                 status = "Verified across " + " & ".join(LABEL[p] for p in enabled)
+            elif not lack:   # e.g. Scopus "not known (via Researgence)": name only where it was found
+                status = (f"{LABEL[have[0]]} only" if len(have) == 1
+                          else "Verified across " + " & ".join(LABEL[p] for p in have))
+            elif len(have) == 1 and None in bits:
+                status = f"{LABEL[have[0]]} only"
             elif not have:
                 status = STATUS[(0, 0, 0)]
             else:
