@@ -250,6 +250,8 @@ def build(con, cfg, run_id, run_date):
         first = not con.execute("SELECT 1 FROM metric_snapshots WHERE platform=? AND run_date<? LIMIT 1",
                                 (p, run_date)).fetchone()
         foot = '<p class="first">Today is the first reading. Changes show from the next check.</p>' if first else ""
+        if p == "scopus" and (s.get("last_message") or "").startswith("Scopus profile read in your browser"):
+            state = state.replace("Read today", "Read today from your Scopus profile")
         if p == "scopus" and (s.get("last_message") or "").startswith("Scopus document list via ORCID"):
             state = state.replace("Read today", "Read today via ORCID")
             no_cites = "not available" in (s.get("last_message") or "")

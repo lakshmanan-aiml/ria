@@ -9,7 +9,7 @@ on:
     - cron: "30 4 * * *"
   push:                          # re-check right away when the agent's program code is updated
     branches: [main]
-    paths: ["ria/**", "run_daily.py", "requirements.txt"]
+    paths: ["ria/**", "run_daily.py", "requirements.txt", "data/scopus_web/**"]   # also after the daily Scopus browser reading
   workflow_dispatch:             # "Run workflow" button, and the dashboard's "Refresh now" button
     inputs:
       mode:

@@ -200,3 +200,52 @@ def test_scopus_orcid_list_when_citations_refused(monkeypatch):
     assert res.metrics == {"total_documents": 2}                       # never a made-up citation total
     assert all(p.citations is None for p in res.publications)
     assert "not available" in res.message
+
+
+def _web(tmp_path, days_ago, author="123"):
+    import json
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    d = (datetime.now(ZoneInfo("Asia/Kolkata")).date() - timedelta(days=days_ago)).isoformat()
+    f = tmp_path / "latest.json"
+    f.write_text(json.dumps({"read_date": d, "author_id": author,
+                             "profile": {"citations": 550, "citing_documents": 214, "documents": 125, "h_index": 16},
+                             "documents": [{"eid": "2-s2.0-1", "title": "Energy aware routing", "citations": 37},
+                                           {"eid": "2-s2.0-2", "title": "Traffic capacity", "citations": 5},
+                                           {"eid": "2-s2.0-3", "title": "Only on the page", "citations": 2}]}))
+    return str(f)
+
+
+def _orcid_cfg(monkeypatch, web_file):
+    monkeypatch.setenv("ELSEVIER_API_KEY", "k")
+    cfg = load_config()
+    cfg["scopus"].update(author_id="123", duplicate_search=False, orcid="0000-0003-0104-6812",
+                         web_reading_file=web_file)
+    monkeypatch.setattr(scopus, "http_get", _orcid_fake(False))
+    return cfg
+
+
+def test_scopus_browser_reading_fills_citations(tmp_path, monkeypatch):
+    for days in (0, 1):
+        res = scopus.collect(_orcid_cfg(monkeypatch, _web(tmp_path, days)))
+        assert res.status == "success"
+        assert res.metrics == {"total_documents": 125, "total_citations": 550, "h_index": 16}
+        assert res.extra["calculated"] == []                       # Scopus's own numbers, not counted
+        by = {p.source_id: p.citations for p in res.publications}
+        assert by == {"2-s2.0-1": 37, "2-s2.0-2": 5, "2-s2.0-3": 2}
+        assert "read in your browser" in res.message
+
+
+def test_scopus_old_or_foreign_browser_reading_ignored(tmp_path, monkeypatch):
+    res = scopus.collect(_orcid_cfg(monkeypatch, _web(tmp_path, 3)))
+    assert res.status == "partial" and res.metrics == {"total_documents": 2}
+    assert all(p.citations is None for p in res.publications) and "Last Scopus profile reading" in res.message
+    res = scopus.collect(_orcid_cfg(monkeypatch, _web(tmp_path, 0, author="999")))
+    assert res.metrics == {"total_documents": 2}
+
+
+def test_scopus_browser_reading_alone_when_everything_else_refused(tmp_path, monkeypatch):
+    cfg = _orcid_cfg(monkeypatch, _web(tmp_path, 0))
+    cfg["scopus"]["orcid"] = ""
+    res = scopus.collect(cfg)
+    assert res.status == "success" and len(res.publications) == 3 and res.metrics["h_index"] == 16

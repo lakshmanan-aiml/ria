@@ -5,7 +5,11 @@ APIs used (https://dev.elsevier.com):
   Scopus Search     GET /content/search/scopus?query=AU-ID({id})
   Author Search     GET /content/search/author?query=AUTHLASTNAME(..) AND AF-ID(..)
 """
+import json
 import re
+from datetime import date, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from ..config import secret
 from .base import (FAILED, PARTIAL, REAUTH, SUCCESS, AuthError, CollectionResult,
@@ -121,7 +125,7 @@ def _h_index(cites):
     return sum(1 for i, v in enumerate(c, 1) if v >= i)
 
 
-def collect(cfg) -> CollectionResult:
+def _collect_api(cfg) -> CollectionResult:
     sc = cfg["scopus"]
     retries = cfg["monitoring"]["max_retries"]
     headers = None
@@ -320,3 +324,77 @@ def collect_via_orcid(cfg, headers, api_message):
         unsupported_fields=unsupported, attempts=att + len(pubs))
     res.extra["calculated"] = [m for m in metrics]
     return res
+
+
+# ---------------- Scopus profile read in the researcher's own browser ----------------
+# A daily Claude scheduled task opens the researcher's Scopus profile in their own Chrome (signed in with
+# their institutional login) and saves what the page shows to data/scopus_web/latest.json:
+#   {"read_date": "YYYY-MM-DD", "author_id": "...", "profile": {"citations", "documents", "h_index", ...},
+#    "documents": [{"eid": "2-s2.0-...", "title": "...", "citations": n}, ...]}
+# Those numbers are Scopus's own, so they are used as reported values when the reading is fresh.
+
+WEB_FILE = "data/scopus_web/latest.json"
+WEB_MAX_AGE_DAYS = 1      # today's or yesterday's reading counts as current
+
+
+def load_web_reading(cfg):
+    from ..config import ROOT
+    p = Path(cfg["scopus"].get("web_reading_file") or (ROOT / WEB_FILE))
+    if not p.exists():
+        return None, None
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        read = date.fromisoformat(str(d["read_date"])[:10])
+    except (ValueError, KeyError, TypeError):
+        return None, None
+    if str(d.get("author_id") or cfg["scopus"]["author_id"]) != str(cfg["scopus"]["author_id"]):
+        return None, None
+    today = datetime.now(ZoneInfo(cfg.get("timezone", "Asia/Kolkata"))).date()
+    return d, (today - read).days
+
+
+def apply_web_reading(res, cfg):
+    d, age = load_web_reading(cfg)
+    if d is None:
+        return res
+    when = d["read_date"][:10]
+    if age is None or age > WEB_MAX_AGE_DAYS or age < 0:
+        res.message = (res.message + " " if res.message else "") + \
+            f"Last Scopus profile reading in your browser: {when} (laptop/Chrome not on since)."
+        return res
+    docs = {x["eid"]: x for x in d.get("documents", []) if x.get("eid")}
+    pubs = list(res.publications) if res.status in (SUCCESS, PARTIAL) else []
+    have = {p.source_id for p in pubs}
+    for p in pubs:
+        if p.source_id in docs and docs[p.source_id].get("citations") is not None:
+            p.citations = int(docs[p.source_id]["citations"])
+    for eid, x in docs.items():       # on the profile page but not (yet) in the list used today
+        if eid not in have:
+            pubs.append(Publication(
+                source_id=eid, title=x.get("title") or "", year=_int(x.get("year")), venue=x.get("source"),
+                doc_type=x.get("type"), category=CATEGORY.get(x.get("type"), "other"),
+                citations=_int(x.get("citations")),
+                url=f"https://www.scopus.com/record/display.uri?eid={eid}&origin=resultslist",
+                raw={"via": "scopus_web"}))
+    prof = d.get("profile") or {}
+    metrics = dict(res.metrics) if res.status in (SUCCESS, PARTIAL) else {}
+    for k_out, k_in in (("total_documents", "documents"), ("total_citations", "citations"), ("h_index", "h_index")):
+        if _int(prof.get(k_in)) is not None:
+            metrics[k_out] = _int(prof.get(k_in))
+    out = CollectionResult(
+        "scopus", SUCCESS, metrics, dict(res.profile or {}), pubs,
+        message=f"Scopus profile read in your browser on {when}: {metrics.get('total_documents')} documents, "
+                f"{metrics.get('total_citations')} citations, h-index {metrics.get('h_index')}.",
+        unsupported_fields=[], attempts=res.attempts)
+    out.extra = dict(res.extra)
+    out.extra["calculated"] = [m for m in out.extra.get("calculated", []) if m not in metrics]
+    return out
+
+
+def collect(cfg) -> CollectionResult:
+    res = _collect_api(cfg)
+    try:
+        return apply_web_reading(res, cfg)
+    except Exception as e:  # noqa: BLE001 - a bad reading file never breaks the Scopus check
+        res.message = (res.message + " " if res.message else "") + f"(browser reading ignored: {e})"
+        return res
