@@ -42,25 +42,63 @@ def _blocked(page):
     return page.locator(SEL_CAPTCHA).count() > 0 or page.get_by_text(TEXT_OTP).count() > 0
 
 
+def _password_box(page):
+    return _visible_first(page, SEL_PASSWORD) or _visible_first(page, "input[placeholder*='password' i]")
+
+
+def _username_box(page):
+    for sel in ("input[placeholder*='user' i]", "input[formcontrolname*='user' i]", SEL_USERNAME):
+        box = _visible_first(page, sel)
+        if box is not None:
+            return box
+    return None
+
+
+def _signed_in(page):
+    try:
+        return bool(page.evaluate("() => !!localStorage.getItem('token')"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def where(page):
+    """Short, non-secret description of the current page for error messages."""
+    try:
+        text = " ".join(page.inner_text("body", timeout=5_000).split())[:160]
+    except Exception:  # noqa: BLE001
+        text = ""
+    return f"page {urlparse(page.url).path or '/'} ({text!r})"
+
+
 def _login(page, base):
-    """Sign in on the normal login page if it is shown. Raises AuthError when sign-in is not possible."""
-    page.goto(base + "/", wait_until="networkidle", timeout=TIMEOUT_MS)
-    pwd_box = _visible_first(page, SEL_PASSWORD)
-    if pwd_box is None:
-        return  # already signed in
+    """Sign in on Researgence's login page (/auth/login). Raises AuthError when sign-in is not possible."""
+    page.goto(base + "/auth/login", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+    # the login form is drawn by the page's script a moment after loading: wait for it
+    try:
+        page.wait_for_selector(f"{SEL_PASSWORD}, input[placeholder*='password' i]", state="visible",
+                               timeout=30_000)
+    except Exception:  # noqa: BLE001
+        if _signed_in(page):
+            return
+        if _blocked(page):
+            raise AuthError("Reauthorization required: CAPTCHA/OTP shown on the login page - user action needed")
+        raise AuthError(f"Researgence login form did not appear: {where(page)}")
     user, pwd = secret("RESEARGENCE_USERNAME"), secret("RESEARGENCE_PASSWORD")
     if not (user and pwd):
         raise AuthError("Reauthorization required: RESEARGENCE_USERNAME / RESEARGENCE_PASSWORD not set")
     if _blocked(page):
         raise AuthError("Reauthorization required: CAPTCHA/OTP shown on the login page - user action needed")
-    user_box = _visible_first(page, SEL_USERNAME)
-    if user_box is None:
-        raise AuthError("Login page changed: username box not found")
+    pwd_box, user_box = _password_box(page), _username_box(page)
+    if user_box is None or pwd_box is None:
+        raise AuthError(f"Login page changed: username/password box not found on {where(page)}")
     user_box.fill(user)
     pwd_box.fill(pwd)
     btn = _visible_first(page, SEL_SUBMIT)
     if btn is not None:
-        btn.click()
+        try:
+            btn.click(timeout=10_000)   # the Login button is enabled once both boxes are filled
+        except Exception:  # noqa: BLE001
+            pwd_box.press("Enter")
     else:
         pwd_box.press("Enter")
     try:
@@ -68,9 +106,9 @@ def _login(page, base):
     except Exception:  # noqa: BLE001 - work out why sign-in did not finish
         if _blocked(page):
             raise AuthError("Reauthorization required: CAPTCHA/OTP shown after login - user action needed")
-        if _visible_first(page, SEL_PASSWORD) is not None:
+        if _password_box(page) is not None:
             raise AuthError("Researgence login rejected: check RESEARGENCE_USERNAME / RESEARGENCE_PASSWORD")
-        raise AuthError("Researgence login did not finish")
+        raise AuthError(f"Researgence login did not finish: {where(page)}")
     page.wait_for_load_state("networkidle", timeout=TIMEOUT_MS)
 
 
@@ -89,11 +127,18 @@ def fetch_profile(cfg):
             page = browser.new_context().new_page()
             _login(page, base)
             # 1) the profile page loads the full publication list
-            with page.expect_response(lambda r: PUBS_API in r.url and r.request.method == "GET",
-                                      timeout=TIMEOUT_MS) as resp:
-                page.goto(f"{base}/facultyProfiles/{profile_id}", wait_until="domcontentloaded",
-                          timeout=TIMEOUT_MS)
-            r = resp.value
+            try:
+                with page.expect_response(lambda r: PUBS_API in r.url and r.request.method == "GET",
+                                          timeout=TIMEOUT_MS) as resp:
+                    page.goto(f"{base}/facultyProfiles/{profile_id}", wait_until="domcontentloaded",
+                              timeout=TIMEOUT_MS)
+                r = resp.value
+            except Exception as e:  # noqa: BLE001
+                if "Timeout" not in type(e).__name__:
+                    raise
+                if _password_box(page) is not None:
+                    raise AuthError("Researgence sent the agent back to the login page")
+                raise RuntimeError(f"profile page did not load the publication list: {where(page)}")
             if r.status in (401, 403):
                 raise AuthError(f"Researgence refused the profile data (HTTP {r.status})")
             pubs = r.json()

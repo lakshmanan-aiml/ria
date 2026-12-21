@@ -51,7 +51,14 @@ def http_get(url, *, params=None, headers=None, retries=3, timeout=30, session=N
         try:
             r = s.get(url, params=params, headers=headers, timeout=timeout)
             if r.status_code in (401, 403):
-                raise AuthError(f"HTTP {r.status_code} from {url.split('?')[0]}")
+                why = ""
+                try:   # the provider's own reason (e.g. Elsevier statusText); never contains our key
+                    j = r.json()
+                    se = j.get("service-error", {}).get("status", {}) if isinstance(j, dict) else {}
+                    why = se.get("statusText") or (j.get("error") if isinstance(j, dict) else "") or ""
+                except ValueError:
+                    why = (r.text or "")[:160]
+                raise AuthError(f"HTTP {r.status_code} from {url.split('?')[0]}" + (f": {why}" if why else ""))
             if r.status_code == 429 or r.status_code >= 500:
                 raise TransientError(f"HTTP {r.status_code}")
             r.raise_for_status()
