@@ -125,3 +125,28 @@ def test_scopus_totals_kept_when_search_refused(monkeypatch):
     assert res.status == "partial" and res.publications == []
     assert res.metrics == {"total_documents": 60, "total_citations": 300, "h_index": 9}
     assert "institutional token" in res.message
+
+
+def test_scopus_off_campus_uses_standard_view_without_field_list(monkeypatch):
+    """Off campus Elsevier refuses COMPLETE and any subscriber-only field; STANDARD defaults work."""
+    monkeypatch.setenv("ELSEVIER_API_KEY", "k")
+    cfg = load_config()
+    cfg["scopus"].update(author_id="123", duplicate_search=False)
+    seen = []
+
+    def fake(url, params=None, headers=None, retries=3, **kw):
+        if "author_id" in url:
+            raise base.AuthError("HTTP 403: Requestor configuration settings insufficient")
+        seen.append(dict(params))
+        if params["view"] == "COMPLETE" or "field" in params:
+            raise base.AuthError("HTTP 403: Requestor configuration settings insufficient")
+        return R({"search-results": {"opensearch:totalResults": "2", "entry": [
+            {"eid": "2-s2.0-1", "dc:title": "Paper one", "prism:coverDate": "2024-03-01", "citedby-count": "30",
+             "subtypeDescription": "Article", "dc:creator": "Muthusamy L."},
+            {"eid": "2-s2.0-2", "dc:title": "Paper two", "prism:coverDate": "2023-01-01", "citedby-count": "10",
+             "subtypeDescription": "Conference Paper", "dc:creator": "Muthusamy L."}]}}), 1
+    monkeypatch.setattr(scopus, "http_get", fake)
+    res = scopus.collect(cfg)
+    assert res.status == "success" and len(res.publications) == 2
+    assert res.metrics == {"total_documents": 2, "total_citations": 40, "h_index": 2}   # counted from the list
+    assert res.extra["calculated"] and seen[-1]["view"] == "STANDARD" and "field" not in seen[-1]

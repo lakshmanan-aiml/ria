@@ -72,7 +72,11 @@ def search_documents(query, headers, retries, max_records=2000):
     pubs, start, attempts, view = [], 0, 0, "COMPLETE"
     unsupported = []
     while True:
-        params = {"query": query, "count": 25, "start": start, "field": SEARCH_FIELDS, "view": view}
+        params = {"query": query, "count": 25, "start": start, "view": view}
+        if view == "COMPLETE":
+            # the full author list is subscriber-only; off campus (no insttoken) only the STANDARD
+            # view's default fields are allowed, so no field list is requested there
+            params["field"] = SEARCH_FIELDS
         try:
             r, a = http_get(f"{BASE}/search/scopus", params=params, headers=headers, retries=retries)
         except AuthError:

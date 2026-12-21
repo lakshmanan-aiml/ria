@@ -7,6 +7,9 @@ name: RIA monitoring
 on:
   schedule:
     - cron: "30 4 * * *"
+  push:                          # re-check right away when the agent's program code is updated
+    branches: [main]
+    paths: ["ria/**", "run_daily.py", "requirements.txt"]
   workflow_dispatch:             # "Run workflow" button, and the dashboard's "Refresh now" button
     inputs:
       mode:
@@ -49,7 +52,7 @@ jobs:
           MAIL_TO: ${{ secrets.MAIL_TO }}
           RESEARGENCE_USERNAME: ${{ secrets.RESEARGENCE_USERNAME }}
           RESEARGENCE_PASSWORD: ${{ secrets.RESEARGENCE_PASSWORD }}
-        run: python run_daily.py ${{ inputs.mode == 'resend' && '--resend' || (github.event_name == 'workflow_dispatch' && '--force' || '') }}
+        run: python run_daily.py ${{ inputs.mode == 'resend' && '--resend' || (github.event_name != 'schedule' && '--force' || '') }}
         continue-on-error: true      # a Failed run is still recorded and committed
       - name: Backup + persist history
         run: |
