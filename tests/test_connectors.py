@@ -108,3 +108,20 @@ def test_sjr_quartile_lookup(tmp_path):
     assert s.lookup([], "Ceramics International, 2026") == "Q1"               # Google Scholar venue
     assert s.lookup([], "Proceedings of the Institution of Mechanical Engineers, Part J: Journal of …, 2025") == "Q2"
     assert s.lookup([], "Unknown Journal 3 (1), 2020") is None
+
+
+def test_scopus_totals_kept_when_search_refused(monkeypatch):
+    monkeypatch.setenv("ELSEVIER_API_KEY", "k")
+    cfg = load_config()
+    cfg["scopus"].update(author_id="123", duplicate_search=False)
+
+    def fake(url, params=None, headers=None, retries=3, **kw):
+        if "author_id" in url and params["view"] == "METRICS":
+            return R({"author-retrieval-response": [{"coredata": {"document-count": "60", "citation-count": "300"},
+                                                     "h-index": "9"}]}), 1
+        raise base.AuthError("HTTP 403: Requestor configuration settings insufficient")
+    monkeypatch.setattr(scopus, "http_get", fake)
+    res = scopus.collect(cfg)
+    assert res.status == "partial" and res.publications == []
+    assert res.metrics == {"total_documents": 60, "total_citations": 300, "h_index": 9}
+    assert "institutional token" in res.message

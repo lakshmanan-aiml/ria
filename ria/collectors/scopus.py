@@ -130,7 +130,17 @@ def collect(cfg) -> CollectionResult:
             metrics, profile, unsup, att1 = {}, {}, ["profile.reported_metrics"], 1
             note = ("Scopus profile totals not authorised on this network (needs DSU network or "
                     "institutional token) - totals calculated from the document list")
-        pubs, att2, unsup2 = search_documents(f"AU-ID({sc['author_id']})", headers, retries)
+        try:
+            pubs, att2, unsup2 = search_documents(f"AU-ID({sc['author_id']})", headers, retries)
+        except AuthError as e:
+            if not metrics:
+                raise
+            # profile totals were allowed but the paper list was not: keep the totals, flag the gap
+            return CollectionResult(
+                "scopus", PARTIAL, metrics, profile, [],
+                message=f"Profile totals only - paper list refused ({e}). Ask the DSU library for an "
+                        "institutional token (ELSEVIER_INSTTOKEN) to get the paper list.",
+                unsupported_fields=unsup + ["publications"], attempts=att1)
         if not metrics:
             metrics = {"total_documents": len(pubs),
                        "total_citations": sum(p.citations or 0 for p in pubs),

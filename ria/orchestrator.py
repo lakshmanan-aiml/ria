@@ -84,7 +84,9 @@ def run(cfg, run_date=None, demo_day=None, force=False, send_email=True):
             con.execute("INSERT INTO agent_exec(run_id,agent,status,finished_at,attempts,message) VALUES (?,?,?,?,?,?)",
                         (run_id, "Scopus Affiliation Intelligence", FAILED, now, 1, sc.extra["dup_error"]))
 
-        retrieved = {p: results[p][0].status in (SUCCESS, PARTIAL) for p in platforms}   # enabled platforms only
+        # enabled platforms only; a partial result without a paper list counts as not retrieved for presence
+        retrieved = {p: results[p][0].status == SUCCESS or
+                     (results[p][0].status == PARTIAL and bool(results[p][0].publications)) for p in platforms}
         names = [cfg["researcher"]["full_name"]] + list(cfg["researcher"].get("name_variants", []))
         n_can, n_pos = reconcile.run(con, cfg, run_id, run_date, now, retrieved, sink, names)
         con.execute("INSERT INTO agent_exec(run_id,agent,status,finished_at,attempts,message) VALUES (?,?,?,?,?,?)",
